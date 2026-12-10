@@ -1,0 +1,603 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
+import {
+  CheckSquare,
+  ExternalLink,
+  FileText,
+  GitBranch,
+  MessageSquare,
+  Plus,
+  ShieldCheck,
+  Upload,
+} from 'lucide-react';
+import { api, ApiError } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { formatDate, formatDateTime } from '@/lib/utils';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Input,
+  Modal,
+  Select,
+  Textarea,
+} from '@/components/ui/primitives';
+import { ErrorState, LoadingState, StatusBadge } from '@/components/shared/StateViews';
+
+const PROOF_CATEGORIES = [
+  'SCREENSHOT',
+  'SCREEN_RECORDING',
+  'VIDEO',
+  'PDF_REPORT',
+  'TECHNICAL_DOC',
+  'TEST_RESULTS',
+  'GITHUB_COMMIT',
+  'PULL_REQUEST',
+  'BRANCH',
+  'EXTERNAL_DOC',
+];
+
+export function TaskDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { isLeadOrAbove } = useAuth();
+  const queryClient = useQueryClient();
+
+  const [commentText, setCommentText] = useState('');
+  const [proofModalOpen, setProofModalOpen] = useState(false);
+  const [workDescription, setWorkDescription] = useState('');
+  const [evidenceCategory, setEvidenceCategory] = useState('PULL_REQUEST');
+  const [testingPerformed, setTestingPerformed] = useState('');
+  const [testingResult, setTestingResult] = useState('');
+  const [linkLabel, setLinkLabel] = useState('GitHub Pull Request');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [files, setFiles] = useState<FileList | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const [reviewComment, setReviewComment] = useState('');
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ['task', id],
+    queryFn: () => api.get<{ task: any }>(`/tasks/${id}`),
+    enabled: Boolean(id),
+  });
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['task', id] });
+
+  const statusMutation = useMutation({
+    mutationFn: (status: string) => api.patch(`/tasks/${id}`, { status }),
+    onSuccess: () => {
+      setActionError(null);
+      invalidate();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : 'Status update failed'),
+  });
+
+  const commentMutation = useMutation({
+    mutationFn: (content: string) => api.post(`/tasks/${id}/comments`, { content }),
+    onSuccess: () => {
+      setCommentText('');
+      invalidate();
+    },
+  });
+
+  const subtaskMutation = useMutation({
+    mutationFn: ({ subtaskId, isCompleted }: { subtaskId: string; isCompleted: boolean }) =>
+      api.patch(`/tasks/${id}/subtasks/${subtaskId}`, { isCompleted }),
+    onSuccess: invalidate,
+  });
+
+  const criteriaMutation = useMutation({
+    mutationFn: ({ criteriaId, isMet }: { criteriaId: string; isMet: boolean }) =>
+      api.patch(`/tasks/${id}/criteria/${criteriaId}`, { isMet }),
+    onSuccess: invalidate,
+  });
+
+  const submitProofMutation = useMutation({
+    mutationFn: async () => {
+      const fd = new FormData();
+      fd.append('workDescription', workDescription);
+      fd.append('evidenceCategory', evidenceCategory);
+      fd.append('testingPerformed', testingPerformed);
+      fd.append('testingResult', testingResult);
+      fd.append('submitNow', 'true');
+      if (linkUrl.trim()) {
+        fd.append(
+          'links',
+          JSON.stringify([{ label: linkLabel || 'Reference Link', url: linkUrl.trim(), linkType: evidenceCategory }])
+        );
+      }
+      if (files) {
+        Array.from(files).forEach((f) => fd.append('files', f));
+      }
+      return api.post(`/tasks/${id}/proofs`, fd);
+    },
+    onSuccess: () => {
+      setProofModalOpen(false);
+      setWorkDescription('');
+      setTestingPerformed('');
+      setTestingResult('');
+      setLinkUrl('');
+      setFiles(null);
+      setActionError(null);
+      invalidate();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : 'Proof submission failed'),
+  });
+
+  const reviewMutation = useMutation({
+    mutationFn: ({ proofId, decision, comments }: { proofId: string; decision: string; comments: string }) =>
+      api.post(`/proofs/${proofId}/review`, { decision, comments }),
+    onSuccess: () => {
+      setReviewComment('');
+      setActionError(null);
+      invalidate();
+    },
+    onError: (err) => setActionError(err instanceof ApiError ? err.message : 'Review failed'),
+  });
+
+  if (isLoading) return <LoadingState label="Loading task workspace..." />;
+  if (error || !data) return <ErrorState message="Unable to load task details." />;
+
+  const task = data.task;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5">
+            <span className="font-mono text-sm font-semibold text-blue-400">{task.code}</span>
+            <span className="text-xs text-muted">· {task.project.name}</span>
+            <StatusBadge value={task.priority} />
+            <StatusBadge value={task.status} />
+          </div>
+          <h1 className="text-2xl font-bold tracking-tight">{task.title}</h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            className="w-44"
+            value={task.status}
+            onChange={(e) => statusMutation.mutate(e.target.value)}
+          >
+            <option value="BACKLOG">Backlog</option>
+            <option value="ASSIGNED">Assigned</option>
+            <option value="IN_PROGRESS">In Progress</option>
+            <option value="UNDER_REVIEW">Under Review</option>
+            <option value="CHANGES_REQUESTED">Changes Requested</option>
+            <option value="BLOCKED">Blocked</option>
+            {isLeadOrAbove && <option value="COMPLETED">Completed</option>}
+          </Select>
+
+          <Button onClick={() => setProofModalOpen(true)}>
+            <Upload className="h-4 w-4" /> Submit Proof of Work
+          </Button>
+        </div>
+      </div>
+
+      {actionError && <ErrorState message={actionError} />}
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 space-y-6">
+          <Card>
+            <CardHeader>
+              <h2 className="text-sm font-semibold">Description &amp; Scope</h2>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p className="text-sm text-main whitespace-pre-wrap">{task.description}</p>
+
+              {task.acceptanceCriteria?.length > 0 && (
+                <div className="pt-4 border-t border-subtle space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                    Acceptance Criteria
+                  </h3>
+                  {task.acceptanceCriteria.map((ac: any) => (
+                    <label
+                      key={ac.id}
+                      className="flex items-start gap-2.5 text-sm p-2 rounded-lg bg-panel border border-subtle"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={ac.isMet}
+                        disabled={!isLeadOrAbove}
+                        onChange={(e) =>
+                          criteriaMutation.mutate({ criteriaId: ac.id, isMet: e.target.checked })
+                        }
+                        className="mt-1 accent-emerald-500"
+                      />
+                      <span className={ac.isMet ? 'line-through text-muted' : 'text-main'}>
+                        {ac.description}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {task.subtasks?.length > 0 && (
+                <div className="pt-4 border-t border-subtle space-y-2">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted flex items-center gap-1.5">
+                    <CheckSquare className="h-3.5 w-3.5" /> Subtasks
+                  </h3>
+                  {task.subtasks.map((st: any) => (
+                    <label
+                      key={st.id}
+                      className="flex items-center gap-2.5 text-sm p-2 rounded-lg bg-panel border border-subtle cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={st.isCompleted}
+                        onChange={(e) =>
+                          subtaskMutation.mutate({ subtaskId: st.id, isCompleted: e.target.checked })
+                        }
+                        className="accent-blue-500"
+                      />
+                      <span className={st.isCompleted ? 'line-through text-muted' : 'text-main'}>
+                        {st.title}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Proof of Work Section */}
+          <Card>
+            <CardHeader className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                <h2 className="text-sm font-semibold">Proof of Work &amp; Revision History</h2>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => setProofModalOpen(true)}>
+                <Plus className="h-3.5 w-3.5" /> New Submission
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {task.proofSubmissions.length === 0 ? (
+                <p className="text-sm text-muted py-4 text-center">
+                  No proof submissions yet. Upload screenshots, videos, reports, or GitHub PR links.
+                </p>
+              ) : (
+                task.proofSubmissions.map((proof: any) => (
+                  <div
+                    key={proof.id}
+                    className="p-4 rounded-xl bg-panel border border-subtle space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-blue-400">
+                          {proof.submissionCode}
+                        </span>
+                        <StatusBadge value={proof.evidenceCategory} />
+                        <StatusBadge value={proof.reviewStatus} />
+                      </div>
+                      <span className="text-xs text-muted">
+                        By {proof.submittedBy.fullName} · {formatDateTime(proof.submittedAt || proof.createdAt)}
+                      </span>
+                    </div>
+
+                    <p className="text-sm text-main whitespace-pre-wrap">{proof.workDescription}</p>
+
+                    {(proof.testingPerformed || proof.testingResult) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-surface p-3 rounded-lg border border-subtle">
+                        <div>
+                          <span className="text-muted block">Testing Performed</span>
+                          <span className="text-main">{proof.testingPerformed || '—'}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted block">Testing Result</span>
+                          <span className="text-main">{proof.testingResult || '—'}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {proof.attachments?.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {proof.attachments.map((att: any) => (
+                          <a
+                            key={att.id}
+                            href={att.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs text-blue-400 hover:underline"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            {att.originalName}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {proof.links?.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {proof.links.map((lnk: any) => (
+                          <a
+                            key={lnk.id}
+                            href={lnk.url}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface border border-subtle text-xs text-emerald-400 hover:underline"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            {lnk.label}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {proof.reviews?.length > 0 && (
+                      <div className="pt-2 border-t border-subtle space-y-1.5">
+                        {proof.reviews.map((rev: any) => (
+                          <div key={rev.id} className="text-xs flex items-start justify-between gap-2">
+                            <span>
+                              <strong className="text-main">{rev.reviewer.fullName}</strong>{' '}
+                              <StatusBadge value={rev.decision} className="mx-1" />: {rev.comments}
+                            </span>
+                            <span className="text-muted shrink-0">{formatDateTime(rev.reviewedAt)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {isLeadOrAbove &&
+                      (proof.reviewStatus === 'SUBMITTED' || proof.reviewStatus === 'UNDER_REVIEW') && (
+                        <div className="pt-3 border-t border-subtle space-y-2">
+                          <Input
+                            placeholder="Add review feedback (required)..."
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="success"
+                              disabled={!reviewComment.trim()}
+                              onClick={() =>
+                                reviewMutation.mutate({
+                                  proofId: proof.id,
+                                  decision: 'APPROVED',
+                                  comments: reviewComment,
+                                })
+                              }
+                            >
+                              Approve Proof
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={!reviewComment.trim()}
+                              onClick={() =>
+                                reviewMutation.mutate({
+                                  proofId: proof.id,
+                                  decision: 'CHANGES_REQUESTED',
+                                  comments: reviewComment,
+                                })
+                              }
+                            >
+                              Request Changes
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={!reviewComment.trim()}
+                              onClick={() =>
+                                reviewMutation.mutate({
+                                  proofId: proof.id,
+                                  decision: 'REJECTED',
+                                  comments: reviewComment,
+                                })
+                              }
+                            >
+                              Reject
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Comments */}
+          <Card>
+            <CardHeader className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-blue-400" />
+              <h2 className="text-sm font-semibold">Discussion ({task.comments.length})</h2>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="space-y-3">
+                {task.comments.map((c: any) => (
+                  <div key={c.id} className="p-3 rounded-lg bg-panel border border-subtle">
+                    <div className="flex items-center justify-between text-xs text-muted mb-1">
+                      <strong className="text-main">{c.user.fullName}</strong>
+                      <span>{formatDateTime(c.createdAt)}</span>
+                    </div>
+                    <p className="text-sm text-main">{c.content}</p>
+                  </div>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (commentText.trim()) commentMutation.mutate(commentText);
+                }}
+                className="flex gap-2"
+              >
+                <Input
+                  placeholder="Write a comment or technical note..."
+                  value={commentText}
+                  onChange={(e) => setCommentText(e.target.value)}
+                />
+                <Button type="submit" disabled={commentMutation.isPending}>
+                  Post
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Right Sidebar: Metadata & GitHub Activity */}
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <h2 className="text-sm font-semibold">Task Metadata</h2>
+            </CardHeader>
+            <CardContent className="space-y-3 text-xs">
+              <div className="flex justify-between">
+                <span className="text-muted">Workstream</span>
+                <span className="text-main font-medium">{task.workstream || 'General'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Deadline</span>
+                <span className="text-main font-medium">{formatDate(task.deadline)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Estimated Hours</span>
+                <span className="text-main font-medium">{task.estimatedHours ?? '—'}h</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted">Complexity</span>
+                <span className="text-main font-medium">{task.complexity} / 5</span>
+              </div>
+              <div className="pt-2 border-t border-subtle">
+                <span className="text-muted block mb-1.5">Assigned Developers</span>
+                <div className="space-y-1">
+                  {task.assignments.map((a: any) => (
+                    <div key={a.id} className="text-main font-medium">
+                      {a.user.fullName} ({a.user.employeeId})
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex items-center gap-2">
+              <GitBranch className="h-4 w-4 text-blue-400" />
+              <h2 className="text-sm font-semibold">Linked GitHub Activity</h2>
+            </CardHeader>
+            <CardContent>
+              {task.gitActivities?.length === 0 ? (
+                <p className="text-xs text-muted">
+                  Include <code className="text-blue-400">{task.code}</code> in branch names, commits,
+                  or PR titles to auto-link GitHub events.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {task.gitActivities.map((g: any) => (
+                    <div key={g.id} className="p-2.5 rounded-lg bg-panel border border-subtle text-xs space-y-1">
+                      <div className="flex items-center justify-between">
+                        <StatusBadge value={g.eventType} />
+                        <span className="text-muted">{formatDateTime(g.eventTimestamp)}</span>
+                      </div>
+                      <p className="text-main font-medium truncate">
+                        {g.commitMessage || g.pullRequestTitle || g.branch}
+                      </p>
+                      <p className="text-muted">by {g.authorName}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+
+      {/* Proof of Work Submission Modal */}
+      <Modal
+        open={proofModalOpen}
+        onClose={() => setProofModalOpen(false)}
+        title={`Submit Proof of Work — ${task.code}`}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitProofMutation.mutate();
+          }}
+          className="space-y-4"
+        >
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted">Evidence Category</label>
+            <Select value={evidenceCategory} onChange={(e) => setEvidenceCategory(e.target.value)}>
+              {PROOF_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat.replace(/_/g, ' ')}
+                </option>
+              ))}
+            </Select>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted">Work Description</label>
+            <Textarea
+              rows={3}
+              required
+              placeholder="Describe what was built, fixed, or verified..."
+              value={workDescription}
+              onChange={(e) => setWorkDescription(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted">Testing Performed</label>
+              <Input
+                placeholder="Unit + integration tests..."
+                value={testingPerformed}
+                onChange={(e) => setTestingPerformed(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted">Testing Result</label>
+              <Input
+                placeholder="All 14 assertions passed"
+                value={testingResult}
+                onChange={(e) => setTestingResult(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted">Link Label</label>
+              <Input value={linkLabel} onChange={(e) => setLinkLabel(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted">GitHub / Doc URL</label>
+              <Input
+                type="url"
+                placeholder="https://github.com/org/repo/pull/42"
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-muted">
+              Upload Evidence Files (Screenshots, Videos, PDFs, Test Logs)
+            </label>
+            <input
+              type="file"
+              multiple
+              onChange={(e) => setFiles(e.target.files)}
+              className="w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white file:cursor-pointer"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setProofModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submitProofMutation.isPending}>
+              {submitProofMutation.isPending ? 'Submitting...' : 'Submit Proof for Review'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

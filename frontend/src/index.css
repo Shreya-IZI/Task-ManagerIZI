@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@layer base {
+  :root,
+  html.light {
+    --bg-primary: #F8F9FC;
+    --bg-secondary: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --bg-muted: #F2F4F7;
+    --border-subtle: #EAECF0;
+    --text-primary: #101828;
+    --text-muted: #667085;
+    --accent-primary: #6347F5;
+    --accent-soft: #F4F3FF;
+  }
+
+  html.dark {
+    --bg-primary: #0B1118;
+    --bg-secondary: #101720;
+    --bg-card: #17212C;
+    --bg-muted: #1E293B;
+    --border-subtle: #1E293B;
+    --text-primary: #F8FAFC;
+    --text-muted: #94A3B8;
+    --accent-primary: #7C5CFC;
+    --accent-soft: rgba(124, 92, 252, 0.16);
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--bg-primary);
+    color: var(--text-primary);
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.bg-app { background-color: var(--bg-primary); }
+.bg-panel { background-color: var(--bg-secondary); }
+.bg-surface { background-color: var(--bg-card); }
+.bg-muted-surface { background-color: var(--bg-muted); }
+.border-subtle { border-color: var(--border-subtle); }
+.text-main { color: var(--text-primary); }
+.text-muted { color: var(--text-muted); }

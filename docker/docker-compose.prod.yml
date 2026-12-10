@@ -1,0 +1,15 @@
+services:
+  backend:
+    environment:
+      NODE_ENV: production
+      BCRYPT_ROUNDS: 12
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+
+  nginx:
+    ports:
+      - "80:80"
+      - "443:443"
