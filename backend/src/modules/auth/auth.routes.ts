@@ -7,8 +7,8 @@ import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import {
   authenticate,
+  getSessionCookieName,
   hashToken,
-  SESSION_COOKIE_NAME,
   signSessionJwt,
 } from '../../middleware/auth.js';
 import { authRateLimiter } from '../../middleware/rateLimiter.js';
@@ -20,17 +20,26 @@ import { sendEmail } from '../../services/email.service.js';
 export const authRouter = Router();
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  identifier: z.string().min(1).optional(),
+  email: z.string().min(1).optional(),
   password: z.string().min(1),
 });
 
 authRouter.post('/login', authRateLimiter, validate({ body: loginSchema }), async (req, res, next) => {
   try {
-    const email = req.body.email.toLowerCase().trim();
+    const rawIdentifier = (req.body.identifier ?? req.body.email ?? '').trim();
+    if (!rawIdentifier) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'User ID or email is required');
+    }
     const { password } = req.body;
 
-    const user = await prisma.user.findUnique({
-      where: { email },
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [
+          { email: rawIdentifier.toLowerCase() },
+          { employeeId: { equals: rawIdentifier, mode: 'insensitive' } },
+        ],
+      },
       include: {
         department: true,
         userRoles: {
@@ -44,7 +53,7 @@ authRouter.post('/login', authRateLimiter, validate({ body: loginSchema }), asyn
     });
 
     if (!user || user.deletedAt !== null || !user.passwordHash) {
-      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Invalid user ID/email or password');
     }
 
     if (user.status !== AccountStatus.ACTIVE) {
@@ -93,7 +102,7 @@ authRouter.post('/login', authRateLimiter, validate({ body: loginSchema }), asyn
       ipAddress: req.ip,
     });
 
-    res.cookie(SESSION_COOKIE_NAME, jwtToken, {
+    res.cookie(getSessionCookieName(req), jwtToken, {
       httpOnly: true,
       secure: env.COOKIE_SECURE,
       sameSite: 'lax',
@@ -140,7 +149,7 @@ authRouter.post('/logout', authenticate, async (req, res, next) => {
       ipAddress: req.ip,
     });
 
-    res.clearCookie(SESSION_COOKIE_NAME, { path: '/' });
+    res.clearCookie(getSessionCookieName(req), { path: '/' });
     res.json({ message: 'Logged out successfully' });
   } catch (err) {
     next(err);

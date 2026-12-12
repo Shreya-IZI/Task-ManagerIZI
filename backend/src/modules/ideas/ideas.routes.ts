@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { IdeaCategory, IdeaStatus, NotificationType, Priority, TaskStatus } from '@prisma/client';
 import { z } from 'zod';
-import { prisma } from '../../config/prisma.js';
+import { prisma, notDeleted } from '../../config/prisma.js';
 import { authenticate } from '../../middleware/auth.js';
 import { requirePermission } from '../../middleware/rbac.js';
 import { validate } from '../../middleware/validate.js';
@@ -21,7 +21,7 @@ ideasRouter.get('/', async (req, res, next) => {
 
     const ideas = await prisma.idea.findMany({
       where: {
-        deletedAt: null,
+        ...notDeleted,
         ...(status ? { status: status as IdeaStatus } : {}),
         ...(category ? { category: category as IdeaCategory } : {}),
         ...(search

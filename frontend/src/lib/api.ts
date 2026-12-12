@@ -51,7 +51,7 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     apiRequest<T>(path, {
       method: 'PATCH',
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
     }),
   put: <T>(path: string, body?: unknown) =>
     apiRequest<T>(path, {

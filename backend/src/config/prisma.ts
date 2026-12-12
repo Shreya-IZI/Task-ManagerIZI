@@ -12,3 +12,11 @@ export const prisma =
 if (env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = prisma;
 }
+
+/**
+ * MongoDB-compatible soft-delete filter: matches documents where deletedAt is
+ * explicitly null OR unset (omitted from the document).
+ */
+export const notDeleted = {
+  AND: [{ OR: [{ deletedAt: null }, { deletedAt: { isSet: false } }] }],
+};

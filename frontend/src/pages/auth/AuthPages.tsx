@@ -10,7 +10,7 @@ import { Button, Card, CardContent, Input } from '@/components/ui/primitives';
 import { ErrorState } from '@/components/shared/StateViews';
 
 const loginSchema = z.object({
-  email: z.string().email('Enter a valid email address'),
+  identifier: z.string().min(1, 'User ID or email is required'),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -43,10 +43,9 @@ export function LoginPage() {
     <div className="min-h-screen bg-app flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
-          <div className="mx-auto h-12 w-12 rounded-2xl bg-[#6347F5] flex items-center justify-center text-white shadow-lg shadow-violet-600/20">
-            <Terminal className="h-6 w-6" />
+          <div className="mx-auto inline-flex items-center justify-center bg-white rounded-2xl px-4 py-2 shadow-sm border border-subtle">
+            <img src="/devtrack-logo.png" alt="DevTrack" className="h-9 w-auto object-contain" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-main">DevTrack</h1>
           <p className="text-sm text-muted">
             Internal Engineering, Task &amp; Proof of Work Platform
           </p>
@@ -58,17 +57,19 @@ export function LoginPage() {
 
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
               <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted">Work Email</label>
+                <label className="text-xs font-medium text-muted">User ID or Work Email</label>
                 <div className="relative">
                   <Mail className="h-4 w-4 text-muted absolute left-3 top-2.5" />
                   <Input
-                    type="email"
-                    placeholder="engineer@company.internal"
+                    type="text"
+                    placeholder="EMP-0002 or engineer@company.internal"
                     className="pl-9"
-                    {...register('email')}
+                    {...register('identifier')}
                   />
                 </div>
-                {errors.email && <p className="text-xs text-red-400">{errors.email.message}</p>}
+                {errors.identifier && (
+                  <p className="text-xs text-red-400">{errors.identifier.message}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">

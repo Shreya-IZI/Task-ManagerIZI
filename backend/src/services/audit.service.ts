@@ -21,9 +21,9 @@ export async function recordAuditLog(entry: AuditEntryInput): Promise<void> {
         action: entry.action,
         entityType: entry.entityType,
         entityId: entry.entityId,
-        previousValue: entry.previousValue !== undefined ? (entry.previousValue as Prisma.InputJsonValue) : Prisma.JsonNull,
-        newValue: entry.newValue !== undefined ? (entry.newValue as Prisma.InputJsonValue) : Prisma.JsonNull,
-        metadata: entry.metadata !== undefined ? (entry.metadata as Prisma.InputJsonValue) : Prisma.JsonNull,
+        previousValue: entry.previousValue !== undefined ? (entry.previousValue as Prisma.InputJsonValue) : null,
+        newValue: entry.newValue !== undefined ? (entry.newValue as Prisma.InputJsonValue) : null,
+        metadata: entry.metadata !== undefined ? (entry.metadata as Prisma.InputJsonValue) : null,
         ipAddress: entry.ipAddress ?? null,
       },
     });

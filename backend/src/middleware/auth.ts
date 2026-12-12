@@ -1,12 +1,19 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import { AccountStatus, RoleName } from '@prisma/client';
+import { AccountStatus } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { AppError } from './errorHandler.js';
 
 export const SESSION_COOKIE_NAME = 'devtrack_session';
+export const ADMIN_SESSION_COOKIE_NAME = 'devtrack_admin_session';
+
+export function getSessionCookieName(req: Request): string {
+  return req.get('x-devtrack-client') === 'admin-panel'
+    ? ADMIN_SESSION_COOKIE_NAME
+    : SESSION_COOKIE_NAME;
+}
 
 export interface AuthenticatedUser {
   id: string;
@@ -15,7 +22,7 @@ export interface AuthenticatedUser {
   fullName: string;
   designation: string | null;
   departmentId: string | null;
-  roles: RoleName[];
+  roles: string[];
   permissions: string[];
   sessionId: string;
 }
@@ -42,7 +49,7 @@ export function signSessionJwt(payload: { userId: string; sessionId: string }): 
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {
   try {
-    const token = req.cookies?.[SESSION_COOKIE_NAME] as string | undefined;
+    const token = req.cookies?.[getSessionCookieName(req)] as string | undefined;
     if (!token) {
       throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required');
     }

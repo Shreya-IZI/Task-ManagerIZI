@@ -61,10 +61,9 @@ export function TasksPage({ scope = 'mine' }: { scope?: 'mine' | 'all' }) {
     },
   });
 
-  if (isLoading) return <LoadingState label="Loading tasks..." />;
-  if (error || !data) return <ErrorState message="Failed to load tasks." />;
+  if (error) return <ErrorState message="Failed to load tasks." />;
 
-  const tasks = data.tasks;
+  const tasks = data?.tasks ?? [];
 
   return (
     <div className="space-y-5">
@@ -123,10 +122,12 @@ export function TasksPage({ scope = 'mine' }: { scope?: 'mine' | 'all' }) {
 
       {dragError && <ErrorState message={dragError} />}
 
-      {tasks.length === 0 ? (
+      {isLoading ? (
+        <LoadingState label="Loading tasks..." />
+      ) : tasks.length === 0 ? (
         <EmptyState title="No tasks match your filters" description="Try clearing the search or priority filter." />
       ) : view === 'kanban' ? (
-        <div className="grid grid-cols-1 md:grid-cols-3 xl:grid-cols-7 gap-3 overflow-x-auto pb-2">
+        <div className="flex gap-4 overflow-x-auto pb-3 items-stretch">
           {TASK_COLUMNS.map((col) => {
             const colTasks = tasks.filter((t) => t.status === col);
             return (
@@ -139,7 +140,7 @@ export function TasksPage({ scope = 'mine' }: { scope?: 'mine' | 'all' }) {
                     setDraggingId(null);
                   }
                 }}
-                className="min-w-[230px] bg-panel/70 border border-subtle rounded-xl p-3 flex flex-col gap-2.5"
+                className="w-[260px] shrink-0 bg-panel/70 border border-subtle rounded-xl p-3 flex flex-col gap-2.5"
               >
                 <div className="flex items-center justify-between px-1">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
@@ -171,8 +172,20 @@ export function TasksPage({ scope = 'mine' }: { scope?: 'mine' | 'all' }) {
                         {t.title}
                       </Link>
                       <div className="flex items-center justify-between text-[11px] text-muted pt-1 border-t border-subtle/60">
-                        <span>{t._count.proofSubmissions} proofs</span>
-                        <span>{formatDate(t.deadline)}</span>
+                        <span>
+                          {t.status === 'COMPLETED' && t._count.proofSubmissions === 0 ? (
+                            <span className="text-rose-500 font-semibold">Done - proof missing</span>
+                          ) : (
+                            `${t._count.proofSubmissions} proofs`
+                          )}
+                        </span>
+                        <span>
+                          {t.deadline ? (
+                            formatDate(t.deadline)
+                          ) : (
+                            <span className="text-amber-500 font-semibold">No due date</span>
+                          )}
+                        </span>
                       </div>
                     </div>
                   ))}
@@ -215,8 +228,19 @@ export function TasksPage({ scope = 'mine' }: { scope?: 'mine' | 'all' }) {
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge value={t.status} />
+                      {t.status === 'COMPLETED' && t._count.proofSubmissions === 0 && (
+                        <span className="block text-[10px] text-rose-500 font-semibold mt-0.5">
+                          Done - proof missing
+                        </span>
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-xs text-muted">{formatDate(t.deadline)}</td>
+                    <td className="px-4 py-3 text-xs text-muted">
+                      {t.deadline ? (
+                        formatDate(t.deadline)
+                      ) : (
+                        <span className="text-amber-500 font-semibold">No due date</span>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-xs text-muted">{t._count.proofSubmissions}</td>
                   </tr>
                 ))}

@@ -15,6 +15,8 @@ import { TasksPage } from '@/pages/developer/TasksPage';
 import { TaskDetailPage } from '@/pages/developer/TaskDetailPage';
 import { ProjectDetailPage, ProjectsPage } from '@/pages/developer/ProjectsPage';
 import { WorkLogsPage } from '@/pages/developer/WorkLogsPage';
+import { HelpRequestsInboxPage } from '@/pages/developer/HelpRequestsInboxPage';
+import { RdEngineeringPage } from '@/pages/developer/RdEngineeringPage';
 import { IdeasPage } from '@/pages/developer/IdeasPage';
 import {
   GitHubActivityPage,
@@ -69,7 +71,17 @@ export default function App() {
                 <Route path="/tasks/:id" element={<TaskDetailPage />} />
                 <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/projects/:id" element={<ProjectDetailPage />} />
+                <Route path="/rd-engineering" element={<RdEngineeringPage />} />
                 <Route path="/work-logs" element={<WorkLogsPage />} />
+                <Route path="/help-requests" element={<HelpRequestsInboxPage />} />
+                <Route
+                  path="/proof-reviews"
+                  element={
+                    <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ADMIN', 'TEAM_LEAD']}>
+                      <ProofReviewQueuePage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route path="/github-activity" element={<GitHubActivityPage />} />
                 <Route path="/ideas" element={<IdeasPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />

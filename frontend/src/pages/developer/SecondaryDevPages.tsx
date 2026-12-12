@@ -129,22 +129,33 @@ export function ProfileSettingsPage() {
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [designation, setDesignation] = useState(user?.designation || '');
   const [emailNotify, setEmailNotify] = useState(user?.emailNotify ?? true);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const saveMutation = useMutation({
-    mutationFn: () =>
-      api.patch('/auth/me', {
+    mutationFn: async () => {
+      if (avatarFile) {
+        const fd = new FormData();
+        fd.append('fullName', fullName);
+        fd.append('designation', designation);
+        fd.append('emailNotify', String(emailNotify));
+        fd.append('avatar', avatarFile);
+        await api.patch('/users/me/profile', fd);
+      }
+      return api.patch('/auth/me', {
         fullName,
         designation,
         emailNotify,
         ...(newPassword ? { currentPassword, newPassword } : {}),
-      }),
+      });
+    },
     onSuccess: async () => {
       setErr(null);
       setMsg('Profile updated successfully.');
+      setAvatarFile(null);
       setCurrentPassword('');
       setNewPassword('');
       await refetchUser();
@@ -198,6 +209,15 @@ export function ProfileSettingsPage() {
             <div>
               <label className="text-xs text-muted">Designation</label>
               <Input value={designation} onChange={(e) => setDesignation(e.target.value)} />
+            </div>
+            <div>
+              <label className="text-xs text-muted block mb-1">Profile Photo (optional)</label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(e) => setAvatarFile(e.target.files?.[0] ?? null)}
+                className="w-full text-xs text-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:bg-[#6347F5] file:text-white file:cursor-pointer"
+              />
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input
