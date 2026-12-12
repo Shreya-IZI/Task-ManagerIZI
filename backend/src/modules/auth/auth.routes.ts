@@ -105,7 +105,7 @@ authRouter.post('/login', authRateLimiter, validate({ body: loginSchema }), asyn
     res.cookie(getSessionCookieName(req), jwtToken, {
       httpOnly: true,
       secure: env.COOKIE_SECURE,
-      sameSite: 'lax',
+      sameSite: env.COOKIE_SECURE ? 'none' : 'lax',
       expires: expiresAt,
       path: '/',
     });
@@ -149,7 +149,12 @@ authRouter.post('/logout', authenticate, async (req, res, next) => {
       ipAddress: req.ip,
     });
 
-    res.clearCookie(getSessionCookieName(req), { path: '/' });
+    res.clearCookie(getSessionCookieName(req), {
+      httpOnly: true,
+      secure: env.COOKIE_SECURE,
+      sameSite: env.COOKIE_SECURE ? 'none' : 'lax',
+      path: '/',
+    });
     res.json({ message: 'Logged out successfully' });
   } catch (err) {
     next(err);
