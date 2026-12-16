@@ -18,6 +18,8 @@ import { ideasRouter } from './modules/ideas/ideas.routes.js';
 import { analyticsRouter } from './modules/analytics/analytics.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { auditLogsRouter } from './modules/auditLogs/auditLogs.routes.js';
+import { announcementsRouter } from './modules/announcements/announcements.routes.js';
+import { rdRouter } from './modules/rd/rd.routes.js';
 import { webhooksRouter } from './modules/webhooks/github.routes.js';
 
 export function createApp() {
@@ -71,6 +73,8 @@ export function createApp() {
   app.use('/api/ideas', ideasRouter);
   app.use('/api', analyticsRouter);
   app.use('/api/notifications', notificationsRouter);
+  app.use('/api/announcements', announcementsRouter);
+  app.use('/api/rd', rdRouter);
   app.use('/api', auditLogsRouter);
 
   app.use((_req, res) => {

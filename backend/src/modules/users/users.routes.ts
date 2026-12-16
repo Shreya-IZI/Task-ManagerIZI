@@ -1,8 +1,9 @@
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import { Router } from 'express';
 import { AccountStatus, NotificationType, RoleName } from '@prisma/client';
 import { z } from 'zod';
-import { prisma } from '../../config/prisma.js';
+import { prisma, notDeleted } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { authenticate, hashToken } from '../../middleware/auth.js';
 import { isAdminOrSuperAdmin, requirePermission } from '../../middleware/rbac.js';
@@ -10,6 +11,8 @@ import { validate } from '../../middleware/validate.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { recordAuditLog } from '../../services/audit.service.js';
 import { sendEmail } from '../../services/email.service.js';
+import { uploadMiddleware } from '../../middleware/upload.js';
+import { storeUploadedFile } from '../../services/storage.service.js';
 
 export const usersRouter = Router();
 
@@ -26,7 +29,7 @@ usersRouter.get('/meta/departments', async (_req, res, next) => {
 
 const createDeptSchema = z.object({
   name: z.string().min(2).max(80),
-  code: z.string().min(2).max(16).toUpperCase(),
+  code: z.string().min(2).max(16).toUpperCase().optional(),
   description: z.string().max(300).optional(),
 });
 
@@ -36,7 +39,26 @@ usersRouter.post(
   validate({ body: createDeptSchema }),
   async (req, res, next) => {
     try {
-      const dept = await prisma.department.create({ data: req.body });
+      const name = req.body.name.trim();
+      const code = (
+        req.body.code ||
+        name
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')
+          .slice(0, 12)
+      ).toUpperCase();
+
+      const existing = await prisma.department.findFirst({
+        where: { OR: [{ name: { equals: name, mode: 'insensitive' } }, { code }] },
+      });
+      if (existing) {
+        throw new AppError(409, 'DEPARTMENT_EXISTS', 'A team/department with this name or code already exists');
+      }
+
+      const dept = await prisma.department.create({
+        data: { name, code, description: req.body.description },
+      });
       await recordAuditLog({
         userId: req.user!.id,
         action: 'DEPARTMENT_CREATED',
@@ -64,6 +86,169 @@ usersRouter.get('/meta/roles', requirePermission('users:read'), async (_req, res
   }
 });
 
+const createRoleSchema = z.object({
+  displayName: z.string().min(2).max(60),
+  name: z.string().min(2).max(40).optional(),
+  description: z.string().max(300).optional(),
+  baseRole: z.enum(['DEVELOPER', 'TEAM_LEAD']).default('DEVELOPER'),
+});
+
+usersRouter.post(
+  '/meta/roles',
+  requirePermission('users:create'),
+  validate({ body: createRoleSchema }),
+  async (req, res, next) => {
+    try {
+      const displayName = req.body.displayName.trim();
+      const name = (
+        req.body.name ||
+        displayName
+          .toUpperCase()
+          .replace(/[^A-Z0-9]+/g, '_')
+          .replace(/^_|_$/g, '')
+      ).toUpperCase();
+
+      if (!name || name.length < 2) {
+        throw new AppError(400, 'INVALID_ROLE_NAME', 'Role name must contain at least 2 alphanumeric characters');
+      }
+
+      const existing = await prisma.role.findFirst({
+        where: { OR: [{ name }, { displayName: { equals: displayName, mode: 'insensitive' } }] },
+      });
+      if (existing) {
+        throw new AppError(409, 'ROLE_EXISTS', 'A role with this name already exists');
+      }
+
+      const templateRole = await prisma.role.findUnique({
+        where: { name: req.body.baseRole },
+        include: { rolePermissions: true },
+      });
+
+      const role = await prisma.$transaction(async (tx) => {
+        const created = await tx.role.create({
+          data: {
+            name,
+            displayName,
+            description: req.body.description || null,
+          },
+        });
+
+        if (templateRole && templateRole.rolePermissions.length > 0) {
+          await tx.rolePermission.createMany({
+            data: templateRole.rolePermissions.map((rp) => ({
+              roleId: created.id,
+              permissionId: rp.permissionId,
+            })),
+          });
+        }
+
+        return created;
+      });
+
+      await recordAuditLog({
+        userId: req.user!.id,
+        action: 'ROLE_CREATED',
+        entityType: 'ROLE',
+        entityId: role.id,
+        newValue: { name: role.name, displayName: role.displayName, baseRole: req.body.baseRole },
+        ipAddress: req.ip,
+      });
+
+      res.status(201).json({ role });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+usersRouter.get('/availability', async (_req, res, next) => {
+  try {
+    const users = await prisma.user.findMany({
+      where: {
+        ...notDeleted,
+        status: AccountStatus.ACTIVE,
+      },
+      select: {
+        id: true,
+        employeeId: true,
+        fullName: true,
+        designation: true,
+        availabilityStatus: true,
+        department: { select: { id: true, name: true, code: true } },
+      },
+      orderBy: { fullName: 'asc' },
+    });
+    res.json({ users });
+  } catch (err) {
+    next(err);
+  }
+});
+
+usersRouter.patch(
+  '/me/availability',
+  validate({
+    body: z.object({
+      availabilityStatus: z.enum(['AVAILABLE', 'BUSY', 'IN_MEETING', 'AWAY']),
+    }),
+  }),
+  async (req, res, next) => {
+    try {
+      const updated = await prisma.user.update({
+        where: { id: req.user!.id },
+        data: { availabilityStatus: req.body.availabilityStatus },
+        select: { id: true, availabilityStatus: true },
+      });
+      res.json({ user: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+usersRouter.patch(
+  '/me/profile',
+  uploadMiddleware.single('avatar'),
+  async (req, res, next) => {
+    try {
+      const fullName = typeof req.body.fullName === 'string' ? req.body.fullName.trim() : undefined;
+      const designation = typeof req.body.designation === 'string' ? req.body.designation.trim() : undefined;
+      const emailNotify =
+        req.body.emailNotify !== undefined
+          ? req.body.emailNotify === true || req.body.emailNotify === 'true'
+          : undefined;
+
+      let avatarUrl: string | undefined;
+      if (req.file) {
+        const stored = await storeUploadedFile(req.file, `avatars/${req.user!.id}`);
+        avatarUrl = stored.url;
+      }
+
+      const updated = await prisma.user.update({
+        where: { id: req.user!.id },
+        data: {
+          ...(fullName && fullName.length >= 2 ? { fullName } : {}),
+          ...(designation !== undefined ? { designation: designation || null } : {}),
+          ...(emailNotify !== undefined ? { emailNotify } : {}),
+          ...(avatarUrl ? { avatarUrl } : {}),
+        },
+        select: {
+          id: true,
+          employeeId: true,
+          fullName: true,
+          email: true,
+          designation: true,
+          avatarUrl: true,
+          emailNotify: true,
+        },
+      });
+
+      res.json({ user: updated });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
 usersRouter.get('/', requirePermission('users:read'), async (req, res, next) => {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
@@ -73,10 +258,10 @@ usersRouter.get('/', requirePermission('users:read'), async (req, res, next) => 
 
     const users = await prisma.user.findMany({
       where: {
-        deletedAt: null,
+        ...notDeleted,
         ...(status ? { status: status as AccountStatus } : {}),
         ...(departmentId ? { departmentId } : {}),
-        ...(role ? { userRoles: { some: { role: { name: role as RoleName } } } } : {}),
+        ...(role ? { userRoles: { some: { role: { name: role } } } } : {}),
         ...(search
           ? {
               OR: [
@@ -120,15 +305,17 @@ const createUserInviteSchema = z.object({
   fullName: z.string().min(2).max(100),
   email: z.string().email(),
   employeeId: z.string().min(2).max(32),
+  password: z.string().min(6).max(128).optional(),
   designation: z.string().max(100).optional(),
   departmentId: z.string().optional().nullable(),
-  roleName: z.nativeEnum(RoleName).default(RoleName.DEVELOPER),
+  roleName: z.string().min(2).max(40).default(RoleName.DEVELOPER),
   projectIds: z.array(z.string()).optional(),
 });
 
 usersRouter.post('/', requirePermission('users:create'), validate({ body: createUserInviteSchema }), async (req, res, next) => {
   try {
-    const { fullName, employeeId, designation, departmentId, roleName, projectIds } = req.body;
+    const { fullName, designation, departmentId, roleName, projectIds, password } = req.body;
+    const employeeId = req.body.employeeId.trim();
     const email = req.body.email.toLowerCase().trim();
 
     // Only SUPER_ADMIN can create ADMIN or SUPER_ADMIN accounts
@@ -140,7 +327,14 @@ usersRouter.post('/', requirePermission('users:create'), validate({ body: create
     }
 
     const existing = await prisma.user.findFirst({
-      where: { OR: [{ email }, { employeeId }] },
+      where: {
+        OR: [
+          { email },
+          { employeeId: { equals: employeeId, mode: 'insensitive' } },
+          { email: employeeId.toLowerCase() },
+          { employeeId: { equals: email, mode: 'insensitive' } },
+        ],
+      },
     });
     if (existing) {
       throw new AppError(409, 'USER_EXISTS', 'A user with this email or employee ID already exists');
@@ -149,6 +343,58 @@ usersRouter.post('/', requirePermission('users:create'), validate({ body: create
     const role = await prisma.role.findUnique({ where: { name: roleName } });
     if (!role) {
       throw new AppError(400, 'INVALID_ROLE', 'Requested role does not exist');
+    }
+
+    if (password) {
+      const passwordHash = await bcrypt.hash(password, env.BCRYPT_ROUNDS);
+
+      const user = await prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({
+          data: {
+            email,
+            employeeId,
+            fullName,
+            passwordHash,
+            designation: designation || null,
+            departmentId: departmentId || null,
+            status: AccountStatus.ACTIVE,
+          },
+        });
+
+        await tx.userRole.create({
+          data: { userId: created.id, roleId: role.id },
+        });
+
+        if (projectIds && projectIds.length > 0) {
+          const uniqueProjectIds = Array.from(new Set<string>(projectIds));
+          await tx.projectMember.createMany({
+            data: uniqueProjectIds.map((projectId) => ({ projectId, userId: created.id })),
+          });
+        }
+
+        return created;
+      });
+
+      await recordAuditLog({
+        userId: req.user!.id,
+        action: 'USER_CREATED',
+        entityType: 'USER',
+        entityId: user.id,
+        newValue: { email, employeeId, roleName, directCreate: true },
+        ipAddress: req.ip,
+      });
+
+      res.status(201).json({
+        user: {
+          id: user.id,
+          employeeId: user.employeeId,
+          fullName: user.fullName,
+          email: user.email,
+          status: user.status,
+          roles: [role.name],
+        },
+      });
+      return;
     }
 
     const rawToken = crypto.randomBytes(32).toString('hex');
@@ -172,9 +418,9 @@ usersRouter.post('/', requirePermission('users:create'), validate({ body: create
       });
 
       if (projectIds && projectIds.length > 0) {
+        const uniqueProjectIds = Array.from(new Set<string>(projectIds));
         await tx.projectMember.createMany({
-          data: projectIds.map((projectId: string) => ({ projectId, userId: user.id })),
-          skipDuplicates: true,
+          data: uniqueProjectIds.map((projectId) => ({ projectId, userId: user.id })),
         });
       }
 
@@ -259,9 +505,10 @@ usersRouter.get('/:id', requirePermission('users:read'), async (req, res, next) 
 const updateUserSchema = z.object({
   fullName: z.string().min(2).max(100).optional(),
   employeeId: z.string().min(2).max(32).optional(),
+  password: z.string().min(6).max(128).optional(),
   designation: z.string().max(100).nullable().optional(),
   departmentId: z.string().nullable().optional(),
-  roleName: z.nativeEnum(RoleName).optional(),
+  roleName: z.string().min(2).max(40).optional(),
   projectIds: z.array(z.string()).optional(),
 });
 
@@ -275,7 +522,11 @@ usersRouter.patch('/:id', requirePermission('users:update'), validate({ body: up
       throw new AppError(404, 'USER_NOT_FOUND', 'User not found');
     }
 
-    const { roleName, projectIds, ...fields } = req.body;
+    const { roleName, projectIds, password, ...fields } = req.body;
+    const updateData: Record<string, unknown> = { ...fields };
+    if (password) {
+      updateData.passwordHash = await bcrypt.hash(password, env.BCRYPT_ROUNDS);
+    }
 
     if (
       roleName &&
@@ -288,7 +539,7 @@ usersRouter.patch('/:id', requirePermission('users:update'), validate({ body: up
     const updated = await prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
         where: { id: existing.id },
-        data: fields,
+        data: updateData,
         select: {
           id: true,
           employeeId: true,
@@ -310,9 +561,9 @@ usersRouter.patch('/:id', requirePermission('users:update'), validate({ body: up
       if (projectIds) {
         await tx.projectMember.deleteMany({ where: { userId: existing.id } });
         if (projectIds.length > 0) {
+          const uniqueProjectIds = Array.from(new Set<string>(projectIds));
           await tx.projectMember.createMany({
-            data: projectIds.map((projectId: string) => ({ projectId, userId: existing.id })),
-            skipDuplicates: true,
+            data: uniqueProjectIds.map((projectId) => ({ projectId, userId: existing.id })),
           });
         }
       }

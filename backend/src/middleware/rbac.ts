@@ -2,7 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { RoleName } from '@prisma/client';
 import { AppError } from './errorHandler.js';
 
-export function requireRole(...allowedRoles: RoleName[]) {
+export function requireRole(...allowedRoles: string[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) {
       return next(new AppError(401, 'UNAUTHENTICATED', 'Authentication required'));
@@ -36,11 +36,11 @@ export function requirePermission(...requiredPermissions: string[]) {
   };
 }
 
-export function isAdminOrSuperAdmin(roles: RoleName[]): boolean {
+export function isAdminOrSuperAdmin(roles: string[]): boolean {
   return roles.includes(RoleName.SUPER_ADMIN) || roles.includes(RoleName.ADMIN);
 }
 
-export function isLeadOrAbove(roles: RoleName[]): boolean {
+export function isLeadOrAbove(roles: string[]): boolean {
   return (
     roles.includes(RoleName.SUPER_ADMIN) ||
     roles.includes(RoleName.ADMIN) ||

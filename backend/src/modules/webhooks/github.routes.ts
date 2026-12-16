@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { GitEventType } from '@prisma/client';
-import { prisma } from '../../config/prisma.js';
+import { prisma, notDeleted } from '../../config/prisma.js';
 import { authenticate } from '../../middleware/auth.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { recordAuditLog } from '../../services/audit.service.js';
@@ -22,7 +22,7 @@ webhooksRouter.post('/webhooks/github', async (req, res, next) => {
     const repoFullName: string = payload.repository?.full_name || 'unknown/repo';
 
     const project = await prisma.project.findFirst({
-      where: { repositoryFullName: repoFullName, deletedAt: null },
+      where: { repositoryFullName: repoFullName, ...notDeleted },
       select: { id: true },
     });
 

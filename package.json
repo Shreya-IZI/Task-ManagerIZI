@@ -4,10 +4,10 @@
   "private": true,
   "description": "DevTrack - Internal Software Development, Team Management & Proof of Work Platform",
   "scripts": {
-    "dev": "concurrently \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
-    "build": "npm run build --workspace=backend && npm run build --workspace=frontend",
+    "dev": "concurrently \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\" \"npm run dev --workspace=admin-panel\"",
+    "build": "npm run build --workspace=backend && npm run build --workspace=frontend && npm run build --workspace=admin-panel",
     "test": "npm run test --workspace=backend && npm run test --workspace=frontend",
-    "lint": "npm run lint --workspace=backend && npm run lint --workspace=frontend",
+    "lint": "npm run lint --workspace=backend && npm run lint --workspace=frontend && npm run lint --workspace=admin-panel",
     "db:generate": "npm run db:generate --workspace=backend",
     "db:migrate": "npm run db:migrate --workspace=backend",
     "db:seed": "npm run db:seed --workspace=backend",
@@ -15,7 +15,8 @@
   },
   "workspaces": [
     "backend",
-    "frontend"
+    "frontend",
+    "admin-panel"
   ],
   "devDependencies": {
     "concurrently": "^9.1.2"

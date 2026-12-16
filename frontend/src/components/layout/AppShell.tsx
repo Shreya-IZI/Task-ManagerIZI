@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -18,6 +18,7 @@ import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { QuickSearchModal } from '@/components/shared/QuickSearchModal';
 
 export interface NavItem {
   to: string;
@@ -50,12 +51,33 @@ export function AppShell({
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [toastNotif, setToastNotif] = useState<{ id: string; title: string; message: string; linkUrl?: string } | null>(null);
+  const seenNotifIdRef = useRef<string | null>(null);
 
   const { data: notifData } = useQuery({
     queryKey: ['notifications'],
-    queryFn: () => api.get<{ notifications: unknown[]; unreadCount: number }>('/notifications'),
-    refetchInterval: 30_000,
+    queryFn: () =>
+      api.get<{
+        notifications: Array<{ id: string; title: string; message: string; isRead: boolean; linkUrl?: string }>;
+        unreadCount: number;
+      }>('/notifications'),
+    refetchInterval: 10_000,
   });
+
+  useEffect(() => {
+    const latest = notifData?.notifications?.find((n) => !n.isRead);
+    if (!latest) return;
+    if (seenNotifIdRef.current === null) {
+      seenNotifIdRef.current = latest.id;
+      return;
+    }
+    if (seenNotifIdRef.current !== latest.id) {
+      seenNotifIdRef.current = latest.id;
+      setToastNotif(latest);
+      const timer = setTimeout(() => setToastNotif(null), 6000);
+      return () => clearTimeout(timer);
+    }
+  }, [notifData]);
 
   const { data: projData } = useQuery({
     queryKey: ['projects', 'sidebar'],
@@ -95,57 +117,39 @@ export function AppShell({
       {/* Sidebar */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 bg-panel border-r border-subtle flex flex-col transition-transform lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-50 w-64 bg-[#161530] text-slate-300 border-r border-white/10 flex flex-col transition-transform lg:static lg:translate-x-0',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
         {/* Brand */}
-        <div className="h-16 px-5 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2.5">
-            <div
-              className={cn(
-                'h-8 w-8 rounded-xl flex items-center justify-center text-white shadow-xs',
-                workspaceAccent === 'emerald' ? 'bg-emerald-600' : 'bg-[#6347F5]'
-              )}
-            >
-              {workspaceAccent === 'emerald' ? (
-                <ShieldCheck className="h-4 w-4" />
-              ) : (
-                <Layers className="h-4 w-4" />
-              )}
+        <div className="h-16 px-4 flex items-center justify-between">
+          <Link to="/" className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm shrink-0">
+              <img src="/favicon.png" alt="DevTrack" className="h-full w-full object-contain" />
             </div>
-            <span className="font-bold tracking-tight text-base text-main">DevTrack</span>
+            <span className="text-xl font-extrabold tracking-tight text-white">
+              Dev<span className="text-[#4F8BFF]">Track</span>
+            </span>
           </Link>
           <button
-            className="lg:hidden text-muted hover:text-main"
+            className="lg:hidden text-slate-400 hover:text-white"
             onClick={() => setSidebarOpen(false)}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        {/* Workspace Card */}
-        <div className="px-4 pb-3">
-          <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-app border border-subtle">
-            <div className="h-8 w-8 rounded-lg bg-[#F4F3FF] dark:bg-violet-500/20 text-[#6347F5] dark:text-violet-300 font-bold text-xs flex items-center justify-center">
-              {workspaceAccent === 'emerald' ? 'AD' : 'DT'}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-main truncate">DevTrack Studio</p>
-              <p className="text-[11px] text-muted truncate">{workspaceTitle}</p>
-            </div>
-          </div>
-        </div>
-
         <div className="flex-1 px-3 py-2 space-y-5 overflow-y-auto">
           {/* Workspace Nav */}
           <div>
-            <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted">
+            <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Workspace
             </p>
             <nav className="space-y-0.5">
               {navItems.map((item) => {
                 const Icon = item.icon;
+                const badgeCount =
+                  item.to === '/notifications' ? unreadCount : item.badge;
                 return (
                   <NavLink
                     key={item.to}
@@ -154,10 +158,10 @@ export function AppShell({
                     onClick={() => setSidebarOpen(false)}
                     className={({ isActive }) =>
                       cn(
-                        'flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-colors',
+                        'flex items-center justify-between px-3 py-2 rounded-xl text-sm font-medium transition-all',
                         isActive
-                          ? 'bg-[#F4F3FF] text-[#6347F5] dark:bg-violet-500/15 dark:text-violet-300'
-                          : 'text-muted hover:text-main hover:bg-muted-surface'
+                          ? 'bg-gradient-to-r from-[#6347F5] to-[#7C5CFC] text-white shadow-md shadow-violet-600/25'
+                          : 'text-slate-300 hover:text-white hover:bg-white/5'
                       )
                     }
                   >
@@ -165,9 +169,9 @@ export function AppShell({
                       <Icon className="h-4 w-4" />
                       {item.label}
                     </span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-[#6347F5] text-white">
-                        {item.badge}
+                    {badgeCount !== undefined && badgeCount > 0 && (
+                      <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                        {badgeCount}
                       </span>
                     )}
                   </NavLink>
@@ -179,14 +183,14 @@ export function AppShell({
           {/* Live Projects List */}
           <div>
             <div className="px-3 mb-1.5 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Projects
               </span>
               {isLeadOrAbove && (
                 <Link
-                  to="/admin/projects"
-                  title="New Project"
-                  className="text-muted hover:text-main"
+                  to="/projects"
+                  title="Projects"
+                  className="text-slate-400 hover:text-white"
                 >
                   <Plus className="h-3.5 w-3.5" />
                 </Link>
@@ -194,14 +198,14 @@ export function AppShell({
             </div>
             <div className="space-y-0.5">
               {sidebarProjects.length === 0 ? (
-                <p className="px-3 py-1.5 text-xs text-muted">No active projects</p>
+                <p className="px-3 py-1.5 text-xs text-slate-400">No active projects</p>
               ) : (
                 sidebarProjects.map((p, idx) => (
                   <Link
                     key={p.id}
                     to={`/projects/${p.id}`}
                     onClick={() => setSidebarOpen(false)}
-                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-medium text-muted hover:text-main hover:bg-muted-surface transition-colors"
+                    className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
                   >
                     <span
                       className={cn(
@@ -218,24 +222,24 @@ export function AppShell({
         </div>
 
         {/* Bottom Switcher + Profile */}
-        <div className="p-3 border-t border-subtle space-y-2">
+        <div className="p-3 border-t border-white/10 space-y-2">
           {switchLink && (
             <Link
               to={switchLink.to}
-              className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium bg-app border border-subtle hover:border-[#6347F5]/40 text-main transition-colors"
+              className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium bg-white/5 border border-white/10 hover:border-violet-400/50 text-white transition-colors"
             >
               <span>{switchLink.label}</span>
-              <ChevronRight className="h-3.5 w-3.5 text-muted" />
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
             </Link>
           )}
-          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-muted-surface transition-colors">
-            <div className="h-8 w-8 rounded-full bg-[#F4F3FF] dark:bg-violet-500/20 text-[#6347F5] dark:text-violet-300 text-xs font-bold flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-white/5 transition-colors">
+            <div className="h-8 w-8 rounded-full bg-[#6347F5] text-white text-xs font-bold flex items-center justify-center shrink-0">
               {initials}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-main truncate">{user?.fullName}</p>
-              <p className="text-[11px] text-muted truncate">
-                {user?.roles[0]?.replace(/_/g, ' ') || 'Personal workspace'}
+              <p className="text-xs font-semibold text-white truncate">{user?.fullName}</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {user?.roles[0]?.replace(/_/g, ' ') || 'Employee'}
               </p>
             </div>
           </div>
@@ -266,6 +270,7 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <QuickSearchModal />
             <button
               onClick={toggleTheme}
               title="Toggle Dark / Light mode"
@@ -301,6 +306,29 @@ export function AppShell({
           <Outlet />
         </main>
       </div>
+
+      {toastNotif && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm w-full rounded-xl border border-[#6347F5]/40 bg-surface shadow-xl p-4 flex items-start gap-3">
+          <Bell className="h-5 w-5 text-[#6347F5] shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <Link
+              to={toastNotif.linkUrl || '/notifications'}
+              onClick={() => setToastNotif(null)}
+              className="block"
+            >
+              <p className="text-xs font-semibold text-main truncate">{toastNotif.title}</p>
+              <p className="text-xs text-muted line-clamp-2 mt-0.5">{toastNotif.message}</p>
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastNotif(null)}
+            className="text-muted hover:text-main text-xs"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 }

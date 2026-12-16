@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   Clock,
   Layers,
+  Megaphone,
   Plus,
   Sparkles,
+  Trophy,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -64,8 +66,23 @@ export function DeveloperDashboardPage() {
     queryFn: () => api.get<DevDashboardResponse>('/dashboard/developer'),
   });
 
+  const { isAdmin } = useAuth();
+  const { data: announcementsData } = useQuery({
+    queryKey: ['announcements'],
+    queryFn: () => api.get<{ announcements: any[] }>('/announcements'),
+  });
+
+  const { data: leaderboardData } = useQuery({
+    queryKey: ['analytics', 'leaderboard'],
+    queryFn: () => api.get<{ leaderboard: any[] }>('/analytics/leaderboard'),
+  });
+
+  useEffect(() => {
+    api.post('/tasks/reminders/check').catch(() => {});
+  }, []);
+
   const { data: tasksData } = useQuery({
-    queryKey: ['tasks', 'overview'],
+    queryKey: ['tasks', 'overview', isAdmin],
     queryFn: () =>
       api.get<{
         tasks: Array<{
@@ -77,7 +94,7 @@ export function DeveloperDashboardPage() {
           deadline: string | null;
           project: { id: string; code: string; name: string };
         }>;
-      }>('/tasks?mine=true'),
+      }>(isAdmin ? '/tasks' : '/tasks?mine=true'),
   });
 
   if (isLoading) return <LoadingState label="Loading your engineering workspace..." />;
@@ -119,18 +136,22 @@ export function DeveloperDashboardPage() {
 
   const statCards = [
     {
-      label: 'Total tasks',
+      label: 'Total Tasks',
       value: totalTasks,
       sub: `Across ${stats.activeProjects} active projects`,
       icon: Layers,
       iconBg: 'bg-[#F4F3FF] text-[#6347F5] dark:bg-violet-500/20 dark:text-violet-300',
+      stroke: '#6347F5',
+      to: '/tasks',
     },
     {
-      label: 'In progress',
+      label: 'In Progress',
       value: inProgressCount,
       sub: `${stats.awaitingReview} awaiting proof review`,
       icon: Clock,
       iconBg: 'bg-amber-50 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300',
+      stroke: '#F59E0B',
+      to: '/tasks',
     },
     {
       label: 'Completed',
@@ -138,16 +159,20 @@ export function DeveloperDashboardPage() {
       sub: `${completionPct}% of all tasks`,
       icon: CheckCircle2,
       iconBg: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300',
+      stroke: '#10B981',
+      to: '/tasks',
     },
     {
-      label: 'Due / Blocked',
-      value: stats.overdueTasks + stats.blockedTasks,
+      label: 'Active Projects',
+      value: stats.activeProjects,
       sub:
         stats.overdueTasks + stats.blockedTasks > 0
-          ? 'Needs your attention'
+          ? `${stats.overdueTasks + stats.blockedTasks} task(s) need attention`
           : 'All tasks on track',
       icon: Clock,
       iconBg: 'bg-rose-50 text-rose-600 dark:bg-rose-500/20 dark:text-rose-300',
+      stroke: '#F43F5E',
+      to: '/projects',
     },
   ];
 
@@ -169,17 +194,14 @@ export function DeveloperDashboardPage() {
             </p>
           </div>
           <div className="pt-1 flex flex-wrap gap-2.5">
-            {isLeadOrAbove ? (
-              <Button onClick={() => navigate('/admin/tasks')}>
-                <Plus className="h-4 w-4" /> New task
-              </Button>
-            ) : (
-              <Button onClick={() => navigate('/work-logs')}>
-                <Plus className="h-4 w-4" /> Log daily update
-              </Button>
-            )}
+            <Button onClick={() => navigate('/work-logs')}>
+              <Plus className="h-4 w-4" /> Daily SOD / EOD
+            </Button>
             <Button variant="outline" onClick={() => navigate('/tasks')}>
               Open board
+            </Button>
+            <Button variant="outline" onClick={() => navigate('/projects')}>
+              {isLeadOrAbove ? 'Manage Projects & Assign' : 'My Projects'}
             </Button>
           </div>
         </div>
@@ -201,23 +223,61 @@ export function DeveloperDashboardPage() {
         </div>
       </div>
 
+      {/* Announcements Banner (if any) */}
+      {(announcementsData?.announcements ?? []).length > 0 && (
+        <div className="space-y-2">
+          {(announcementsData?.announcements ?? []).slice(0, 2).map((a: any) => (
+            <div
+              key={a.id}
+              className="rounded-xl border border-[#6347F5]/30 bg-[#F4F3FF] dark:bg-violet-500/10 px-4 py-3 flex items-start gap-3"
+            >
+              <Megaphone className="h-4 w-4 text-[#6347F5] shrink-0 mt-0.5" />
+              <div className="min-w-0 flex-1 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-main">{a.title}</strong>
+                  <span className="px-1.5 py-0.5 rounded bg-white/70 dark:bg-white/10 text-[10px] font-semibold text-[#6347F5]">
+                    {a.priority}
+                  </span>
+                  {a.department && (
+                    <span className="text-muted">· {a.department.name}</span>
+                  )}
+                </div>
+                <p className="text-muted mt-0.5">{a.message}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* 4 KPI Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {statCards.map((c) => {
           const Icon = c.icon;
           return (
-            <Card key={c.label}>
-              <CardContent className="p-5 flex items-start gap-4">
-                <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${c.iconBg}`}>
-                  <Icon className="h-5 w-5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-muted">{c.label}</p>
-                  <p className="text-2xl font-bold text-main mt-0.5">{c.value}</p>
-                  <p className="text-[11px] text-muted mt-0.5 truncate">{c.sub}</p>
-                </div>
-              </CardContent>
-            </Card>
+            <Link key={c.label} to={c.to} className="block group">
+              <Card className="transition-all group-hover:border-[#6347F5]/50 group-hover:shadow-sm">
+                <CardContent className="p-5 flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 ${c.iconBg}`}>
+                      <Icon className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-muted group-hover:text-main">{c.label}</p>
+                      <p className="text-2xl font-bold text-main mt-0.5">{c.value}</p>
+                      <p className="text-[11px] text-muted mt-0.5 truncate">{c.sub}</p>
+                    </div>
+                  </div>
+                  <svg width="56" height="28" viewBox="0 0 56 28" fill="none" className="shrink-0 opacity-70">
+                    <path
+                      d="M2 22 C12 20, 16 10, 26 14 C36 18, 42 6, 54 4"
+                      stroke={c.stroke}
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </CardContent>
+              </Card>
+            </Link>
           );
         })}
       </div>
@@ -239,22 +299,31 @@ export function DeveloperDashboardPage() {
             </Link>
           </div>
 
-          <div className="px-5 flex items-center gap-5 border-b border-subtle text-xs font-medium">
+          <div className="px-5 pb-3 flex flex-wrap items-center gap-2 text-xs font-medium">
             {(
               [
-                { key: 'ALL', label: 'All tasks' },
-                { key: 'TODO', label: 'To do' },
-                { key: 'IN_PROGRESS', label: 'In progress' },
-                { key: 'COMPLETED', label: 'Completed' },
+                { key: 'ALL', label: `All Tasks (${allTasks.length})` },
+                {
+                  key: 'TODO',
+                  label: `To Do (${allTasks.filter((t) => t.status === 'BACKLOG' || t.status === 'ASSIGNED').length})`,
+                },
+                {
+                  key: 'IN_PROGRESS',
+                  label: `In Progress (${allTasks.filter((t) => t.status === 'IN_PROGRESS' || t.status === 'UNDER_REVIEW' || t.status === 'CHANGES_REQUESTED').length})`,
+                },
+                {
+                  key: 'COMPLETED',
+                  label: `Completed (${allTasks.filter((t) => t.status === 'COMPLETED').length})`,
+                },
               ] as const
             ).map((item) => (
               <button
                 key={item.key}
                 onClick={() => setTab(item.key)}
-                className={`pb-3 border-b-2 transition-colors cursor-pointer ${
+                className={`px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
                   tab === item.key
-                    ? 'border-[#6347F5] text-main'
-                    : 'border-transparent text-muted hover:text-main'
+                    ? 'bg-[#F4F3FF] text-[#6347F5] dark:bg-violet-500/20 dark:text-violet-300 font-semibold'
+                    : 'text-muted hover:text-main hover:bg-muted-surface'
                 }`}
               >
                 {item.label}
@@ -287,14 +356,17 @@ export function DeveloperDashboardPage() {
                             <p className="text-sm font-medium text-main group-hover:text-[#6347F5]">
                               {t.title}
                             </p>
-                            <div className="mt-1 flex items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F4F3FF] text-[#6347F5] dark:bg-violet-500/15 dark:text-violet-300">
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#6347F5]" />
-                                {t.project.name}
-                              </span>
-                              <span className="font-mono text-[11px] text-muted">{t.code}</span>
-                            </div>
                           </Link>
+                          <div className="mt-1 flex items-center gap-1.5">
+                            <Link
+                              to={`/projects/${t.project.id}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#F4F3FF] text-[#6347F5] dark:bg-violet-500/15 dark:text-violet-300 hover:underline"
+                            >
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#6347F5]" />
+                              {t.project.name}
+                            </Link>
+                            <span className="font-mono text-[11px] text-muted">{t.code}</span>
+                          </div>
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap">
                           <StatusBadge value={t.status} />
@@ -399,6 +471,38 @@ export function DeveloperDashboardPage() {
                         </p>
                       </div>
                     </Link>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Trophy className="h-4 w-4 text-amber-500" />
+                <h2 className="text-base font-semibold text-main">Top Contributors</h2>
+              </div>
+              {(leaderboardData?.leaderboard ?? []).length === 0 ? (
+                <p className="text-xs text-muted py-2 text-center">No activity yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(leaderboardData?.leaderboard ?? []).slice(0, 5).map((m: any, idx: number) => (
+                    <div key={m.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-app border border-subtle text-xs">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-main truncate">
+                          #{idx + 1} {m.fullName}
+                        </p>
+                        <div className="flex flex-wrap gap-1 mt-0.5">
+                          {(m.badges ?? []).map((b: string) => (
+                            <span key={b} className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-300 text-[10px] font-medium">
+                              {b}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-[#6347F5] shrink-0">{m.score} pts</span>
+                    </div>
                   ))}
                 </div>
               )}

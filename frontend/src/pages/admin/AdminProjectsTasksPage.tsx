@@ -30,6 +30,11 @@ export function AdminProjectsPage() {
     queryFn: () => api.get<{ users: any[] }>('/users'),
   });
 
+  const { data: deptData } = useQuery({
+    queryKey: ['departments'],
+    queryFn: () => api.get<{ departments: any[] }>('/users/meta/departments'),
+  });
+
   const createMutation = useMutation({
     mutationFn: () =>
       api.post('/projects', {
@@ -128,6 +133,9 @@ export function AdminProjectsPage() {
               <option value="Drone Integration">Drone Integration</option>
               <option value="Backend Development">Backend Development</option>
               <option value="R&D Projects">R&amp;D Projects</option>
+              {(deptData?.departments ?? []).map((d: any) => (
+                <option key={d.id} value={d.name}>{d.name}</option>
+              ))}
             </Select>
             <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
               <option value="LOW">Low</option>
@@ -140,7 +148,9 @@ export function AdminProjectsPage() {
             <Select value={managerId} onChange={(e) => setManagerId(e.target.value)} required>
               <option value="">Select Project Lead</option>
               {users.map((u: any) => (
-                <option key={u.id} value={u.id}>{u.fullName}</option>
+                <option key={u.id} value={u.id}>
+                  {u.fullName}{u.department ? ` (${u.department.name})` : ''}
+                </option>
               ))}
             </Select>
             <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
@@ -177,6 +187,11 @@ export function AdminTaskAssignmentPage() {
   const { data: usersData } = useQuery({
     queryKey: ['users'],
     queryFn: () => api.get<{ users: any[] }>('/users'),
+  });
+
+  const { data: deptData } = useQuery({
+    queryKey: ['departments'],
+    queryFn: () => api.get<{ departments: any[] }>('/users/meta/departments'),
   });
   const { data: tasksData, isLoading } = useQuery({
     queryKey: ['tasks', 'all'],
@@ -295,7 +310,9 @@ export function AdminTaskAssignmentPage() {
             <Select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
               <option value="">Assign Developer</option>
               {users.map((u: any) => (
-                <option key={u.id} value={u.id}>{u.fullName}</option>
+                <option key={u.id} value={u.id}>
+                  {u.fullName}{u.department ? ` (${u.department.name})` : ''}
+                </option>
               ))}
             </Select>
             <Input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} />

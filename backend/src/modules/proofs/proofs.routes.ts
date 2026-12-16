@@ -103,7 +103,7 @@ proofsRouter.get('/tasks/:id/proofs', async (req, res, next) => {
 });
 
 const createProofSchema = z.object({
-  workDescription: z.string().min(10, 'Provide a clear work description (min 10 chars)'),
+  workDescription: z.string().min(3, 'Provide a work description (min 3 chars)'),
   evidenceCategory: z.nativeEnum(ProofCategory),
   testingPerformed: z.string().optional(),
   testingResult: z.string().optional(),
